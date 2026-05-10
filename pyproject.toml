@@ -1,7 +1,7 @@
 [project]
 name = "kvcache"
 version = "0.1.0"
-description = "KV Cache 高效推理：在 Pythia-70M 上复现并对比多种 KV Cache 压缩方法"
+description = "KV Cache 高效推理：自定义 Pythia-70M 推理与多种 KV Cache 压缩方法"
 readme = "README.md"
 requires-python = ">=3.10,<3.14"
 dependencies = [
@@ -15,6 +15,7 @@ dependencies = [
     "tqdm>=4.66.0",
     "accelerate>=0.26.0,<1.0",
     "sentencepiece>=0.1.99",
+    "pypdf>=6.10.2",
 ]
 
 [build-system]

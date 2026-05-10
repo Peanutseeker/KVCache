@@ -5,40 +5,58 @@
     # 全部方法，全部数据集
     uv run python scripts/run_eval.py
 
-    # 只跑 baseline 和 snapkv，只测 wikitext2
-    uv run python scripts/run_eval.py --methods dense snapkv --datasets wikitext2
-
-    # 自定义 SnapKV 压缩预算
-    uv run python scripts/run_eval.py --methods snapkv --snapkv_budget 128
+    # 只跑 SnapKV，只测 pg19
+    uv run python scripts/run_eval.py --methods snapkv --datasets pg19
 """
 
 import argparse
 import gc
 import json
+import os
 import time
 from pathlib import Path
 
-import torch
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
-from kvcache.methods import load_model, METHOD_REGISTRY
+import torch
+from transformers import AutoTokenizer
+
 from kvcache.eval import compute_ppl, benchmark_speed
+from kvcache.model import (
+    PythiaConfig,
+    PythiaForCausalLM,
+    PyramidKVCachePolicy,
+    SnapKVCachePolicy,
+    StreamingLLMCachePolicy,
+)
 
 ROOT = Path(__file__).parent.parent
+CHECKPOINT_DIR = ROOT / "checkpoints" / "pythia-70m"
+SUPPORTED_METHODS = ("dense", "streaming_llm", "snapkv", "pyramidkv")
 
 
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--methods", nargs="+",
-                   default=["dense", "streaming_llm", "snapkv", "pyramidkv"],
+                   default=list(SUPPORTED_METHODS),
                    help="要评测的方法列表")
     p.add_argument("--datasets", nargs="+",
                    default=["wikitext2", "pg19"],
                    help="要评测的数据集")
-    p.add_argument("--max_length", type=int, default=2048,
-                   help="PPL 滑动窗口大小")
-    p.add_argument("--stride", type=int, default=512)
+    p.add_argument("--max_tokens", type=int, default=2048,
+                   help="PPL 评测最多使用的 token 数（越大越准但越慢）")
+    p.add_argument("--chunk_size", type=int, default=256,
+                   help="每次 forward 的 token 数，KV cache 在 chunk 间传递")
     p.add_argument("--max_new_tokens", type=int, default=64,
                    help="速度测试中生成的最大 token 数")
+    p.add_argument("--speed_dataset", type=str, default="pg19",
+                   help="速度测试使用的数据集文本：wikitext2 或 pg19")
+    p.add_argument("--speed_prompt_tokens", type=int, default=1024,
+                   help="速度测试 prompt token 数；长 prompt 更能体现 KV cache 压缩收益")
+    p.add_argument("--speed_runs", type=int, default=3,
+                   help="速度测试重复次数")
+    p.add_argument("--speed_warmup_runs", type=int, default=1,
+                   help="速度测试 warmup 次数")
 
     # StreamingLLM
     p.add_argument("--sink_tokens", type=int, default=4)
@@ -51,22 +69,53 @@ def parse_args():
     # PyramidKV
     p.add_argument("--pyramid_max", type=int, default=512)
     p.add_argument("--pyramid_min", type=int, default=64)
+    p.add_argument("--pyramid_obs", type=int, default=16)
 
     p.add_argument("--output_dir", type=str, default="results")
-    return p.parse_args()
+    args = p.parse_args()
+    unknown = sorted(set(args.methods) - set(SUPPORTED_METHODS))
+    if unknown:
+        raise SystemExit(
+            f"Unsupported methods: {unknown}. Choose from {list(SUPPORTED_METHODS)}."
+        )
+    return args
 
 
-def build_wrapper(method, model, args):
-    if method == "dense" or METHOD_REGISTRY[method] is None:
-        return model
-    cls = METHOD_REGISTRY[method]
+def load_tokenizer():
+    tokenizer = AutoTokenizer.from_pretrained(CHECKPOINT_DIR)
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    return tokenizer
+
+
+def load_custom_model(method: str, args):
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    config = PythiaConfig.from_json(CHECKPOINT_DIR / "config.json")
+    cache_policy = None
     if method == "streaming_llm":
-        return cls(model, num_sink=args.sink_tokens, window_size=args.window_size)
+        cache_policy = StreamingLLMCachePolicy(
+            num_sink=args.sink_tokens,
+            window_size=args.window_size,
+        )
     elif method == "snapkv":
-        return cls(model, max_capacity_prompt=args.snapkv_budget, observation_window=args.snapkv_obs)
+        cache_policy = SnapKVCachePolicy(
+            max_capacity_prompt=args.snapkv_budget,
+            observation_window=args.snapkv_obs,
+        )
     elif method == "pyramidkv":
-        return cls(model, max_budget=args.pyramid_max, min_budget=args.pyramid_min)
-    return cls(model)
+        cache_policy = PyramidKVCachePolicy(
+            num_layers=config.num_hidden_layers,
+            max_budget=args.pyramid_max,
+            min_budget=args.pyramid_min,
+            observation_window=args.pyramid_obs,
+        )
+    print(f"[load_model] backend=custom, source={CHECKPOINT_DIR}, device={device}, method={method}")
+    return PythiaForCausalLM.from_pretrained(
+        CHECKPOINT_DIR,
+        device=device,
+        dtype=torch.float32,
+        cache_policy=cache_policy,
+    )
 
 
 def main():
@@ -75,14 +124,14 @@ def main():
     out_dir.mkdir(exist_ok=True)
 
     results = {}
+    tokenizer = load_tokenizer()
 
     for method in args.methods:
         print(f"\n{'='*60}")
         print(f"  Method: {method}")
         print(f"{'='*60}")
 
-        model, tokenizer = load_model()
-        wrapped = build_wrapper(method, model, args)
+        model = load_custom_model(method, args)
 
         method_results = {}
 
@@ -90,10 +139,10 @@ def main():
             print(f"\n  [PPL] {ds} ...")
             try:
                 ppl = compute_ppl(
-                    wrapped, tokenizer,
+                    model, tokenizer,
                     dataset_name=ds,
-                    max_length=args.max_length,
-                    stride=args.stride,
+                    max_tokens=args.max_tokens,
+                    chunk_size=args.chunk_size,
                 )
                 print(f"  PPL ({ds}): {ppl:.4f}")
                 method_results[f"ppl_{ds}"] = round(ppl, 4)
@@ -103,10 +152,23 @@ def main():
 
         print(f"\n  [Speed] ...")
         try:
-            speed = benchmark_speed(wrapped, tokenizer, max_new_tokens=args.max_new_tokens)
+            speed = benchmark_speed(
+                model,
+                tokenizer,
+                dataset_name=args.speed_dataset,
+                prompt_tokens=args.speed_prompt_tokens,
+                max_new_tokens=args.max_new_tokens,
+                warmup_runs=args.speed_warmup_runs,
+                num_runs=args.speed_runs,
+            )
+            print(f"  Prompt:     {speed.prompt_tokens} tokens")
+            print(f"  Generated:  {speed.generated_tokens} tokens")
             print(f"  TTFT:       {speed.ttft_ms:.1f} ms")
             print(f"  TPOT:       {speed.tpot_ms:.1f} ms")
             print(f"  Throughput: {speed.throughput_tps:.1f} tok/s")
+            method_results["speed_dataset"] = args.speed_dataset
+            method_results["speed_prompt_tokens"] = speed.prompt_tokens
+            method_results["generated_tokens"] = speed.generated_tokens
             method_results["ttft_ms"] = speed.ttft_ms
             method_results["tpot_ms"] = speed.tpot_ms
             method_results["throughput_tps"] = speed.throughput_tps
@@ -115,7 +177,7 @@ def main():
 
         results[method] = method_results
 
-        del wrapped, model
+        del model
         gc.collect()
         try:
             torch.cuda.empty_cache()
