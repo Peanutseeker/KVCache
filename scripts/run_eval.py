@@ -7,6 +7,9 @@
 
     # 只跑 SnapKV，只测 pg19
     uv run python scripts/run_eval.py --methods snapkv --datasets pg19
+
+    # HybridKV ablation
+    uv run python scripts/run_eval.py --methods dense recent_window streaming_llm layer_window_kv hybrid_kv --datasets pg19
 """
 
 import argparse
@@ -34,7 +37,16 @@ from kvcache.model import (
 
 ROOT = Path(__file__).parent.parent
 CHECKPOINT_DIR = ROOT / "checkpoints" / "pythia-70m"
-SUPPORTED_METHODS = ("dense", "streaming_llm", "snapkv", "pyramidkv", "head_adaptive_kv", "hybrid_kv")
+SUPPORTED_METHODS = (
+    "dense",
+    "recent_window",
+    "streaming_llm",
+    "snapkv",
+    "pyramidkv",
+    "head_adaptive_kv",
+    "layer_window_kv",
+    "hybrid_kv",
+)
 
 
 def parse_args():
@@ -59,6 +71,10 @@ def parse_args():
                    help="速度测试重复次数")
     p.add_argument("--speed_warmup_runs", type=int, default=2,
                    help="速度测试 warmup 次数")
+    p.add_argument("--skip_ppl", action="store_true",
+                   help="跳过 PPL，只运行速度测试")
+    p.add_argument("--skip_speed", action="store_true",
+                   help="跳过速度测试，只运行 PPL")
 
     # StreamingLLM
     p.add_argument("--sink_tokens", type=int, default=4)
@@ -105,7 +121,12 @@ def load_custom_model(method: str, args):
     device = "cuda" if torch.cuda.is_available() else "cpu"
     config = PythiaConfig.from_json(CHECKPOINT_DIR / "config.json")
     cache_policy = None
-    if method == "streaming_llm":
+    if method == "recent_window":
+        cache_policy = StreamingLLMCachePolicy(
+            num_sink=0,
+            window_size=args.window_size,
+        )
+    elif method == "streaming_llm":
         cache_policy = StreamingLLMCachePolicy(
             num_sink=args.sink_tokens,
             window_size=args.window_size,
@@ -131,6 +152,13 @@ def load_custom_model(method: str, args):
             tiny_window=args.head_tiny_window,
             global_heads=args.head_global_heads,
             tiny_heads=args.head_tiny_heads,
+        )
+    elif method == "layer_window_kv":
+        cache_policy = HybridKVCachePolicy(
+            num_layers=config.num_hidden_layers,
+            num_sink=0,
+            max_window=args.hybrid_max_window,
+            min_window=args.hybrid_min_window,
         )
     elif method == "hybrid_kv":
         cache_policy = HybridKVCachePolicy(
@@ -165,52 +193,54 @@ def main():
 
         method_results = {}
 
-        for ds in args.datasets:
-            print(f"\n  [PPL] {ds} ...")
+        if not args.skip_ppl:
+            for ds in args.datasets:
+                print(f"\n  [PPL] {ds} ...")
+                try:
+                    ppl = compute_ppl(
+                        model, tokenizer,
+                        dataset_name=ds,
+                        max_tokens=args.max_tokens,
+                        chunk_size=args.chunk_size,
+                    )
+                    print(f"  PPL ({ds}): {ppl:.4f}")
+                    method_results[f"ppl_{ds}"] = round(ppl, 4)
+                except Exception as e:
+                    print(f"  ERROR: {e}")
+                    method_results[f"ppl_{ds}"] = None
+
+        if not args.skip_speed:
+            print(f"\n  [Speed] ...")
             try:
-                ppl = compute_ppl(
-                    model, tokenizer,
-                    dataset_name=ds,
-                    max_tokens=args.max_tokens,
-                    chunk_size=args.chunk_size,
+                speed = benchmark_speed(
+                    model,
+                    tokenizer,
+                    dataset_name=args.speed_dataset,
+                    prompt_tokens=args.speed_prompt_tokens,
+                    max_new_tokens=args.max_new_tokens,
+                    warmup_runs=args.speed_warmup_runs,
+                    num_runs=args.speed_runs,
                 )
-                print(f"  PPL ({ds}): {ppl:.4f}")
-                method_results[f"ppl_{ds}"] = round(ppl, 4)
+                print(f"  Prompt:     {speed.prompt_tokens} tokens")
+                print(f"  Generated:  {speed.generated_tokens} tokens")
+                print(f"  TTFT:       {speed.ttft_ms:.1f} ms (median, std={speed.ttft_ms_std:.2f})")
+                print(f"  TPOT:       {speed.tpot_ms:.1f} ms (median, std={speed.tpot_ms_std:.2f})")
+                print(f"  Throughput: {speed.throughput_tps:.1f} tok/s (median, std={speed.throughput_tps_std:.2f})")
+                method_results["speed_dataset"] = args.speed_dataset
+                method_results["speed_prompt_tokens"] = speed.prompt_tokens
+                method_results["generated_tokens"] = speed.generated_tokens
+                method_results["ttft_ms"] = speed.ttft_ms
+                method_results["tpot_ms"] = speed.tpot_ms
+                method_results["throughput_tps"] = speed.throughput_tps
+                method_results["ttft_ms_mean"] = speed.ttft_ms_mean
+                method_results["ttft_ms_std"] = speed.ttft_ms_std
+                method_results["tpot_ms_mean"] = speed.tpot_ms_mean
+                method_results["tpot_ms_std"] = speed.tpot_ms_std
+                method_results["throughput_tps_mean"] = speed.throughput_tps_mean
+                method_results["throughput_tps_std"] = speed.throughput_tps_std
+                method_results["speed_runs"] = speed.run_details
             except Exception as e:
                 print(f"  ERROR: {e}")
-                method_results[f"ppl_{ds}"] = None
-
-        print(f"\n  [Speed] ...")
-        try:
-            speed = benchmark_speed(
-                model,
-                tokenizer,
-                dataset_name=args.speed_dataset,
-                prompt_tokens=args.speed_prompt_tokens,
-                max_new_tokens=args.max_new_tokens,
-                warmup_runs=args.speed_warmup_runs,
-                num_runs=args.speed_runs,
-            )
-            print(f"  Prompt:     {speed.prompt_tokens} tokens")
-            print(f"  Generated:  {speed.generated_tokens} tokens")
-            print(f"  TTFT:       {speed.ttft_ms:.1f} ms (median, std={speed.ttft_ms_std:.2f})")
-            print(f"  TPOT:       {speed.tpot_ms:.1f} ms (median, std={speed.tpot_ms_std:.2f})")
-            print(f"  Throughput: {speed.throughput_tps:.1f} tok/s (median, std={speed.throughput_tps_std:.2f})")
-            method_results["speed_dataset"] = args.speed_dataset
-            method_results["speed_prompt_tokens"] = speed.prompt_tokens
-            method_results["generated_tokens"] = speed.generated_tokens
-            method_results["ttft_ms"] = speed.ttft_ms
-            method_results["tpot_ms"] = speed.tpot_ms
-            method_results["throughput_tps"] = speed.throughput_tps
-            method_results["ttft_ms_mean"] = speed.ttft_ms_mean
-            method_results["ttft_ms_std"] = speed.ttft_ms_std
-            method_results["tpot_ms_mean"] = speed.tpot_ms_mean
-            method_results["tpot_ms_std"] = speed.tpot_ms_std
-            method_results["throughput_tps_mean"] = speed.throughput_tps_mean
-            method_results["throughput_tps_std"] = speed.throughput_tps_std
-            method_results["speed_runs"] = speed.run_details
-        except Exception as e:
-            print(f"  ERROR: {e}")
 
         results[method] = method_results
 

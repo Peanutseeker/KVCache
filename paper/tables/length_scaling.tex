@@ -1,0 +1,17 @@
+\begin{table}[t]
+  \centering
+  \small
+  \caption{Prompt length scaling on PG19. Speedup is Hybrid KV throughput
+  divided by dense throughput.}
+  \label{tab:length-scaling}
+  \begin{tabular}{rrrrrr}
+    \toprule
+    Prompt & Dense TPOT & Hybrid TPOT & Dense Tok/s & Hybrid Tok/s & Speedup \\
+    \midrule
+    256 & 2.518 & 2.695 & 372.5 & 350.4 & 0.94$\times$ \\
+    512 & 2.703 & 2.684 & 329.7 & 331.6 & 1.01$\times$ \\
+    1024 & 2.968 & 2.589 & 266.2 & 294.0 & 1.10$\times$ \\
+    1536 & 3.302 & 2.617 & 213.1 & 249.7 & 1.17$\times$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}

@@ -6,7 +6,6 @@
 \citation{kwon2023efficientmemorymanagementlarge}
 \citation{xiao2024efficientstreaminglanguagemodels}
 \citation{zhang2023h2oheavyhitteroracleefficient,liu2023scissorhandsexploitingpersistenceimportance,li2024snapkvllmknowslooking}
-\def\@LN@column{1}
 \@writefile{toc}{\contentsline {section}{\numberline {1}Introduction}{1}{section.1}\protected@file@percent }
 \@writefile{toc}{\contentsline {section}{\numberline {2}Related Work}{1}{section.2}\protected@file@percent }
 \@writefile{toc}{\contentsline {paragraph}{KV cache compression.}{1}{section*.1}\protected@file@percent }
@@ -14,7 +13,6 @@
 \citation{xiao2024efficientstreaminglanguagemodels}
 \citation{cai2025pyramidkvdynamickvcache}
 \citation{li2024snapkvllmknowslooking}
-\def\@LN@column{1}
 \@writefile{toc}{\contentsline {paragraph}{Layer-adaptive cache budgets.}{2}{section*.2}\protected@file@percent }
 \@writefile{toc}{\contentsline {section}{\numberline {3}Method}{2}{section.3}\protected@file@percent }
 \@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Problem Formulation}{2}{subsection.3.1}\protected@file@percent }
@@ -23,21 +21,23 @@
 \@writefile{toc}{\contentsline {subsection}{\numberline {3.4}Cache Budget}{2}{subsection.3.4}\protected@file@percent }
 \bibstyle{plainnat}
 \bibdata{references}
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Main results on the custom Pythia-70M-compatible decoder. Speed is measured on PG19 with 1024 prompt tokens and 128 generated tokens.}}{3}{table.1}\protected@file@percent }
+\newlabel{tab:main-results}{{1}{3}{Main results on the custom Pythia-70M-compatible decoder. Speed is measured on PG19 with 1024 prompt tokens and 128 generated tokens}{table.1}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces Hybrid KV ablation on PG19 with a 1024-token speed prompt and 128 generated tokens. Speed reports medians over five runs.}}{3}{table.2}\protected@file@percent }
+\newlabel{tab:ablation-results}{{2}{3}{Hybrid KV ablation on PG19 with a 1024-token speed prompt and 128 generated tokens. Speed reports medians over five runs}{table.2}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {4}Experiments}{3}{section.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Setup.}{3}{section*.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Ablation.}{3}{section*.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Prompt length scaling.}{3}{section*.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Discussion.}{3}{section*.6}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {5}Conclusion}{3}{section.5}\protected@file@percent }
 \bibcite{cai2025pyramidkvdynamickvcache}{{1}{2025}{{Cai et~al.}}{{Cai, Zhang, Gao, Liu, Li, Liu, Lu, Xiong, Dong, Hu, and Xiao}}}
 \bibcite{kwon2023efficientmemorymanagementlarge}{{2}{2023}{{Kwon et~al.}}{{Kwon, Li, Zhuang, Sheng, Zheng, Yu, Gonzalez, Zhang, and Stoica}}}
 \bibcite{li2024snapkvllmknowslooking}{{3}{2024}{{Li et~al.}}{{Li, Huang, Yang, Venkitesh, Locatelli, Ye, Cai, Lewis, and Chen}}}
 \bibcite{liu2023scissorhandsexploitingpersistenceimportance}{{4}{2023}{{Liu et~al.}}{{Liu, Desai, Liao, Wang, Xie, Xu, Kyrillidis, and Shrivastava}}}
-\def\@LN@column{1}
-\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Comparison of KV cache policies considered in this project.}}{3}{table.1}\protected@file@percent }
-\newlabel{tab:method-comparison}{{1}{3}{Comparison of KV cache policies considered in this project}{table.1}{}}
-\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces Main results on the custom Pythia-70M-compatible decoder. Speed is measured on PG19 with 1024 prompt tokens and 128 generated tokens.}}{3}{table.2}\protected@file@percent }
-\newlabel{tab:main-results}{{2}{3}{Main results on the custom Pythia-70M-compatible decoder. Speed is measured on PG19 with 1024 prompt tokens and 128 generated tokens}{table.2}{}}
-\@writefile{toc}{\contentsline {section}{\numberline {4}Experiments}{3}{section.4}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Setup.}{3}{section*.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Discussion.}{3}{section*.4}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {5}Conclusion}{3}{section.5}\protected@file@percent }
 \bibcite{vaswani2023attentionneed}{{5}{2023}{{Vaswani et~al.}}{{Vaswani, Shazeer, Parmar, Uszkoreit, Jones, Gomez, Kaiser, and Polosukhin}}}
 \bibcite{xiao2024efficientstreaminglanguagemodels}{{6}{2024}{{Xiao et~al.}}{{Xiao, Tian, Chen, Han, and Lewis}}}
 \bibcite{zhang2023h2oheavyhitteroracleefficient}{{7}{2023}{{Zhang et~al.}}{{Zhang, Sheng, Zhou, Chen, Zheng, Cai, Song, Tian, Ré, Barrett, Wang, and Chen}}}
-\def\@LN@column{1}
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces Prompt length scaling on PG19. Speedup is Hybrid KV throughput divided by dense throughput.}}{4}{table.3}\protected@file@percent }
+\newlabel{tab:length-scaling}{{3}{4}{Prompt length scaling on PG19. Speedup is Hybrid KV throughput divided by dense throughput}{table.3}{}}
 \gdef \@abspage@last{4}

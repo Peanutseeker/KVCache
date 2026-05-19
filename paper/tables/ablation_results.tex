@@ -1,0 +1,18 @@
+\begin{table}[t]
+  \centering
+  \small
+  \caption{Hybrid KV ablation on PG19 with a 1024-token speed prompt and 128
+  generated tokens. Speed reports medians over five runs.}
+  \label{tab:ablation-results}
+  \begin{tabular}{lccrrr}
+    \toprule
+    Variant & Sink & Layer-wise & PPL & TPOT & Tok/s \\
+    \midrule
+    Dense & -- & -- & 29.7744 & 3.086 & 255.3 \\
+    Recent window & no & no & 35.6669 & 2.698 & 284.9 \\
+    StreamingLLM & yes & no & 30.1347 & 2.651 & 290.8 \\
+    Layer window & no & yes & 35.7599 & 2.596 & 295.8 \\
+    Hybrid KV & yes & yes & 30.1944 & 2.661 & 289.6 \\
+    \bottomrule
+  \end{tabular}
+\end{table}

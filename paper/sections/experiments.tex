@@ -10,10 +10,27 @@ datasets, prompt construction, and custom forward path.
 
 \input{tables/main_results}
 
+\paragraph{Ablation.}
+We further isolate the two components of Hybrid KV on PG19. Recent-window and
+layer-window variants remove sink tokens, while StreamingLLM and Hybrid KV keep
+the same sink-token count. Table~\ref{tab:ablation-results} shows that removing
+sink tokens substantially increases PG19 perplexity even when speed improves.
+The sink-preserving variants keep perplexity close to dense decoding.
+
+\input{tables/ablation_results}
+
+\paragraph{Prompt length scaling.}
+To test whether cache compression matters more for longer contexts, we measure
+dense decoding and Hybrid KV with different prompt lengths. Table~\ref{tab:length-scaling}
+shows that Hybrid KV is not faster for short prompts, but becomes beneficial as
+the prompt grows beyond 512 tokens.
+
+\input{tables/length_scaling}
+
 \paragraph{Discussion.}
-Hybrid KV improves throughput over dense decoding while keeping PG19 perplexity
-close to the dense baseline in this setup. WikiText-2 shows a larger perplexity
-increase, so we report both datasets rather than claiming uniform quality
-preservation. SnapKV and PyramidKV are slower in our CPU implementation, which
-is consistent with their additional attention-score aggregation and top-$k$
-selection work.
+The ablation indicates that attention sinks are important for quality in this
+setting: recent-only and layer-window-only variants are fast but lose much more
+PG19 perplexity than the sink-preserving methods. The length-scaling experiment
+also shows that the speed benefit is context dependent. On short prompts,
+compression overhead can offset the smaller cache; on longer prompts, Hybrid KV
+reduces TPOT and improves throughput.

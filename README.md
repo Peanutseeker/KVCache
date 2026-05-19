@@ -15,10 +15,12 @@
 | 方法 | 核心思路 |
 |------|---------|
 | `dense` | 标准 full KV cache，不做压缩 |
+| `recent_window` | Ablation：只保留最近窗口，不保留 attention sink |
 | `streaming_llm` | 保留 attention sink tokens + 最近窗口 KV |
 | `snapkv` | 用 observation window 的 attention score 选择重要 KV |
 | `pyramidkv` | 不同层使用不同 KV budget，底层保留更多，高层保留更少 |
 | `head_adaptive_kv` | 不同 attention head 使用不同 KV 感受野 |
+| `layer_window_kv` | Ablation：分层 recent window，但不保留 attention sink |
 | `hybrid_kv` | StreamingLLM 的 sink+recent 与 PyramidKV 的分层窗口融合 |
 
 所有 KV 方法都在自定义模型写回 `past_key_values` 时执行，避免依赖 HuggingFace 内部 cache 结构。
@@ -34,6 +36,7 @@
 | `snapkv` | 徐颢文 | 复现 SnapKV：基于 observation window 的 attention score 选择 KV |
 | `pyramidkv` | 王佳俊 | 复现 PyramidKV：分层 KV budget + attention score 选择 |
 | `head_adaptive_kv` | 徐颢文 | 探索不同 attention head 使用不同 KV 感受野 |
+| `recent_window` / `layer_window_kv` | 公共 ablation | 用于验证 sink tokens 和 layer-wise budget 的贡献 |
 | `hybrid_kv` | 小组共同方案 | 融合 StreamingLLM 的 sink+recent 和 PyramidKV 的 layer-wise budget |
 | `dense` | 公共 baseline | 标准 full KV cache，用于对照 |
 
@@ -113,7 +116,7 @@ uv run python scripts/download_datasets.py
 ### 4. 运行评测
 
 ```bash
-# 默认：dense + streaming_llm + snapkv + pyramidkv + head_adaptive_kv + hybrid_kv
+# 默认：dense + recent_window + streaming_llm + snapkv + pyramidkv + head_adaptive_kv + layer_window_kv + hybrid_kv
 uv run python scripts/run_eval.py
 
 # 只跑 StreamingLLM
@@ -154,7 +157,7 @@ results/eval_YYYYMMDD_HHMMSS.json
 
 | 参数 | 默认值 | 说明 |
 |------|------:|------|
-| `--methods` | `dense streaming_llm snapkv pyramidkv head_adaptive_kv hybrid_kv` | 要评测的方法 |
+| `--methods` | `dense recent_window streaming_llm snapkv pyramidkv head_adaptive_kv layer_window_kv hybrid_kv` | 要评测的方法 |
 | `--datasets` | `wikitext2 pg19` | PPL 评测数据集 |
 | `--max_tokens` | `2048` | PPL 最多评测 token 数 |
 | `--chunk_size` | `256` | PPL auto-regressive chunk 大小 |
@@ -162,6 +165,8 @@ results/eval_YYYYMMDD_HHMMSS.json
 | `--max_new_tokens` | `64` | 速度测试生成 token 数 |
 | `--speed_runs` | `3` | 速度测试重复次数；正式结果建议设为 5 或更高 |
 | `--speed_warmup_runs` | `2` | 速度测试 warmup 次数 |
+| `--skip_ppl` | `False` | 跳过 PPL，只做速度测试 |
+| `--skip_speed` | `False` | 跳过速度测试，只做 PPL |
 | `--sink_tokens` | `4` | StreamingLLM attention sink 数量 |
 | `--window_size` | `256` | StreamingLLM recent window 大小 |
 | `--snapkv_budget` | `256` | SnapKV 保留 KV 数量 |
