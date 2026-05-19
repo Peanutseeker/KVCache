@@ -1,0 +1,16 @@
+\begin{table}[t]
+  \centering
+  \caption{Comparison of KV cache policies considered in this project.}
+  \label{tab:method-comparison}
+  \begin{tabular}{lcccc}
+    \toprule
+    Method & Sink tokens & Recent window & Layer-adaptive & Top-$k$ selection \\
+    \midrule
+    Dense & -- & all & no & no \\
+    StreamingLLM & yes & yes & no & no \\
+    SnapKV & no & partial & no & yes \\
+    PyramidKV & no & partial & yes & yes \\
+    Hybrid KV & yes & yes & yes & no \\
+    \bottomrule
+  \end{tabular}
+\end{table}

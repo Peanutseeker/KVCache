@@ -23,6 +23,8 @@ from transformers import AutoTokenizer
 
 from kvcache.eval import compute_ppl, benchmark_speed
 from kvcache.model import (
+    HeadAdaptiveKVCachePolicy,
+    HybridKVCachePolicy,
     PythiaConfig,
     PythiaForCausalLM,
     PyramidKVCachePolicy,
@@ -32,7 +34,7 @@ from kvcache.model import (
 
 ROOT = Path(__file__).parent.parent
 CHECKPOINT_DIR = ROOT / "checkpoints" / "pythia-70m"
-SUPPORTED_METHODS = ("dense", "streaming_llm", "snapkv", "pyramidkv")
+SUPPORTED_METHODS = ("dense", "streaming_llm", "snapkv", "pyramidkv", "head_adaptive_kv", "hybrid_kv")
 
 
 def parse_args():
@@ -55,7 +57,7 @@ def parse_args():
                    help="速度测试 prompt token 数；长 prompt 更能体现 KV cache 压缩收益")
     p.add_argument("--speed_runs", type=int, default=3,
                    help="速度测试重复次数")
-    p.add_argument("--speed_warmup_runs", type=int, default=1,
+    p.add_argument("--speed_warmup_runs", type=int, default=2,
                    help="速度测试 warmup 次数")
 
     # StreamingLLM
@@ -70,6 +72,17 @@ def parse_args():
     p.add_argument("--pyramid_max", type=int, default=512)
     p.add_argument("--pyramid_min", type=int, default=64)
     p.add_argument("--pyramid_obs", type=int, default=16)
+
+    # HeadAdaptiveKV
+    p.add_argument("--head_global_heads", type=int, default=2)
+    p.add_argument("--head_tiny_heads", type=int, default=2)
+    p.add_argument("--head_global_window", type=int, default=256)
+    p.add_argument("--head_local_window", type=int, default=128)
+    p.add_argument("--head_tiny_window", type=int, default=32)
+
+    # HybridKV
+    p.add_argument("--hybrid_max_window", type=int, default=256)
+    p.add_argument("--hybrid_min_window", type=int, default=64)
 
     p.add_argument("--output_dir", type=str, default="results")
     args = p.parse_args()
@@ -108,6 +121,23 @@ def load_custom_model(method: str, args):
             max_budget=args.pyramid_max,
             min_budget=args.pyramid_min,
             observation_window=args.pyramid_obs,
+        )
+    elif method == "head_adaptive_kv":
+        cache_policy = HeadAdaptiveKVCachePolicy(
+            num_heads=config.num_attention_heads,
+            num_sink=args.sink_tokens,
+            global_window=args.head_global_window,
+            local_window=args.head_local_window,
+            tiny_window=args.head_tiny_window,
+            global_heads=args.head_global_heads,
+            tiny_heads=args.head_tiny_heads,
+        )
+    elif method == "hybrid_kv":
+        cache_policy = HybridKVCachePolicy(
+            num_layers=config.num_hidden_layers,
+            num_sink=args.sink_tokens,
+            max_window=args.hybrid_max_window,
+            min_window=args.hybrid_min_window,
         )
     print(f"[load_model] backend=custom, source={CHECKPOINT_DIR}, device={device}, method={method}")
     return PythiaForCausalLM.from_pretrained(
@@ -163,15 +193,22 @@ def main():
             )
             print(f"  Prompt:     {speed.prompt_tokens} tokens")
             print(f"  Generated:  {speed.generated_tokens} tokens")
-            print(f"  TTFT:       {speed.ttft_ms:.1f} ms")
-            print(f"  TPOT:       {speed.tpot_ms:.1f} ms")
-            print(f"  Throughput: {speed.throughput_tps:.1f} tok/s")
+            print(f"  TTFT:       {speed.ttft_ms:.1f} ms (median, std={speed.ttft_ms_std:.2f})")
+            print(f"  TPOT:       {speed.tpot_ms:.1f} ms (median, std={speed.tpot_ms_std:.2f})")
+            print(f"  Throughput: {speed.throughput_tps:.1f} tok/s (median, std={speed.throughput_tps_std:.2f})")
             method_results["speed_dataset"] = args.speed_dataset
             method_results["speed_prompt_tokens"] = speed.prompt_tokens
             method_results["generated_tokens"] = speed.generated_tokens
             method_results["ttft_ms"] = speed.ttft_ms
             method_results["tpot_ms"] = speed.tpot_ms
             method_results["throughput_tps"] = speed.throughput_tps
+            method_results["ttft_ms_mean"] = speed.ttft_ms_mean
+            method_results["ttft_ms_std"] = speed.ttft_ms_std
+            method_results["tpot_ms_mean"] = speed.tpot_ms_mean
+            method_results["tpot_ms_std"] = speed.tpot_ms_std
+            method_results["throughput_tps_mean"] = speed.throughput_tps_mean
+            method_results["throughput_tps_std"] = speed.throughput_tps_std
+            method_results["speed_runs"] = speed.run_details
         except Exception as e:
             print(f"  ERROR: {e}")
 

@@ -1,7 +1,5 @@
 # KV Cache 高效推理 — NLP 大作业
 
-> 使用自定义 Pythia-70M 推理代码，对比 Dense KV Cache、StreamingLLM、SnapKV 与 PyramidKV。
-
 ---
 
 ## 当前实现
@@ -20,8 +18,29 @@
 | `streaming_llm` | 保留 attention sink tokens + 最近窗口 KV |
 | `snapkv` | 用 observation window 的 attention score 选择重要 KV |
 | `pyramidkv` | 不同层使用不同 KV budget，底层保留更多，高层保留更少 |
+| `head_adaptive_kv` | 不同 attention head 使用不同 KV 感受野 |
+| `hybrid_kv` | StreamingLLM 的 sink+recent 与 PyramidKV 的分层窗口融合 |
 
 所有 KV 方法都在自定义模型写回 `past_key_values` 时执行，避免依赖 HuggingFace 内部 cache 结构。
+
+---
+
+## 个人作业对应关系
+
+
+| 方法 | 对应个人作业 / 负责人 | 说明 |
+|------|----------------------|------|
+| `streaming_llm` | 姜宇宸 | 复现 StreamingLLM：attention sink tokens + recent window |
+| `snapkv` | 徐颢文 | 复现 SnapKV：基于 observation window 的 attention score 选择 KV |
+| `pyramidkv` | 王佳俊 | 复现 PyramidKV：分层 KV budget + attention score 选择 |
+| `head_adaptive_kv` | 徐颢文 | 探索不同 attention head 使用不同 KV 感受野 |
+| `hybrid_kv` | 小组共同方案 | 融合 StreamingLLM 的 sink+recent 和 PyramidKV 的 layer-wise budget |
+| `dense` | 公共 baseline | 标准 full KV cache，用于对照 |
+
+大作业分工：
+徐颢文：负责 codebase + 写 intro 和 related works 部分
+王佳俊：提出了 hybrid kv idea 并且写了 method 部分
+姜宇宸：跑实验，写 results and experiments 部分
 
 ---
 
@@ -32,7 +51,7 @@ KVCache/
 ├── src/kvcache/
 │   ├── model/
 │   │   ├── config.py      # 读取 Pythia config.json
-│   │   ├── cache.py       # Dense / StreamingLLM / SnapKV / PyramidKV cache policy
+│   │   ├── cache.py       # 多种 KV cache policy
 │   │   └── modeling.py    # 自定义 Pythia-70M / GPT-NeoX 推理实现
 │   └── eval/
 │       ├── ppl.py         # Auto-regressive PPL 评测
@@ -94,7 +113,7 @@ uv run python scripts/download_datasets.py
 ### 4. 运行评测
 
 ```bash
-# 默认：dense + streaming_llm + snapkv + pyramidkv，wikitext2 + pg19
+# 默认：dense + streaming_llm + snapkv + pyramidkv + head_adaptive_kv + hybrid_kv
 uv run python scripts/run_eval.py
 
 # 只跑 StreamingLLM
@@ -104,16 +123,23 @@ uv run python scripts/run_eval.py \
 
 # 长 prompt 速度测试
 uv run python scripts/run_eval.py \
-    --methods dense streaming_llm snapkv pyramidkv \
+    --methods dense streaming_llm snapkv pyramidkv head_adaptive_kv hybrid_kv \
     --datasets pg19 \
     --speed_dataset pg19 \
     --speed_prompt_tokens 1024 \
     --max_new_tokens 128 \
+    --speed_runs 5 \
+    --speed_warmup_runs 2 \
     --sink_tokens 4 \
     --window_size 128 \
     --snapkv_budget 128 \
     --pyramid_max 256 \
-    --pyramid_min 64
+    --pyramid_min 64 \
+    --head_global_window 128 \
+    --head_local_window 64 \
+    --head_tiny_window 16 \
+    --hybrid_max_window 256 \
+    --hybrid_min_window 64
 ```
 
 结果会保存到：
@@ -128,12 +154,14 @@ results/eval_YYYYMMDD_HHMMSS.json
 
 | 参数 | 默认值 | 说明 |
 |------|------:|------|
-| `--methods` | `dense streaming_llm snapkv pyramidkv` | 要评测的方法 |
+| `--methods` | `dense streaming_llm snapkv pyramidkv head_adaptive_kv hybrid_kv` | 要评测的方法 |
 | `--datasets` | `wikitext2 pg19` | PPL 评测数据集 |
 | `--max_tokens` | `2048` | PPL 最多评测 token 数 |
 | `--chunk_size` | `256` | PPL auto-regressive chunk 大小 |
 | `--speed_prompt_tokens` | `1024` | 速度测试 prompt token 数 |
 | `--max_new_tokens` | `64` | 速度测试生成 token 数 |
+| `--speed_runs` | `3` | 速度测试重复次数；正式结果建议设为 5 或更高 |
+| `--speed_warmup_runs` | `2` | 速度测试 warmup 次数 |
 | `--sink_tokens` | `4` | StreamingLLM attention sink 数量 |
 | `--window_size` | `256` | StreamingLLM recent window 大小 |
 | `--snapkv_budget` | `256` | SnapKV 保留 KV 数量 |
@@ -141,6 +169,13 @@ results/eval_YYYYMMDD_HHMMSS.json
 | `--pyramid_max` | `512` | PyramidKV 底层最大 KV budget |
 | `--pyramid_min` | `64` | PyramidKV 顶层最小 KV budget |
 | `--pyramid_obs` | `16` | PyramidKV 用于打分的尾部 query 数量 |
+| `--head_global_heads` | `2` | HeadAdaptiveKV 中使用 sink + 大窗口的 head 数 |
+| `--head_tiny_heads` | `2` | HeadAdaptiveKV 中使用小窗口的 head 数 |
+| `--head_global_window` | `256` | HeadAdaptiveKV global heads 的 recent window |
+| `--head_local_window` | `128` | HeadAdaptiveKV local heads 的 recent window |
+| `--head_tiny_window` | `32` | HeadAdaptiveKV tiny heads 的 recent window |
+| `--hybrid_max_window` | `256` | HybridKV 底层 recent window |
+| `--hybrid_min_window` | `64` | HybridKV 顶层 recent window |
 
 ---
 

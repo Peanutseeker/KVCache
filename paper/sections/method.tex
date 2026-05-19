@@ -1,0 +1,66 @@
+\section{Method}
+
+\subsection{Problem Formulation}
+
+For a decoder-only transformer, each layer stores past keys and values during
+autoregressive generation. Given a prefix of length $T$, layer $l$ maintains
+$K_l,V_l \in \mathbb{R}^{H \times T \times d}$, where $H$ is the number of
+attention heads and $d$ is the head dimension. Dense decoding keeps all $T$
+positions in every layer, so the total cache length scales as $LT$ for an
+$L$-layer model. KV cache compression replaces the dense cache with a smaller
+retained set while reusing the same causal attention computation over the
+remaining keys and values.
+
+\subsection{Hybrid KV Cache Policy}
+
+Hybrid KV combines two retention rules: preserve the first few attention-sink
+tokens as in StreamingLLM~\citep{xiao2024efficientstreaminglanguagemodels}, and
+use a layer-wise cache budget inspired by PyramidKV~\citep{cai2025pyramidkvdynamickvcache}.
+Let $S$ be the number of sink tokens, and let $W_{\max}$ and $W_{\min}$ be the
+largest and smallest recent-token windows. For layer
+$l \in \{0,\dots,L-1\}$, we use
+\begin{equation}
+  W_l = W_{\max} - \frac{l}{L - 1}(W_{\max} - W_{\min}),
+\end{equation}
+and the maximum retained cache length is
+\begin{equation}
+  B_l = S + W_l.
+\end{equation}
+When the layer cache exceeds this budget, Hybrid KV keeps the sink segment and
+the most recent window:
+\begin{equation}
+  (K_l,V_l) \leftarrow
+  \mathrm{concat}\left((K_l,V_l)_{:S}, (K_l,V_l)_{-W_l:}\right).
+\end{equation}
+Lower layers therefore receive a larger recent window, while higher layers use a
+smaller one. Unlike score-based eviction methods such as SnapKV, this rule does
+not require attention-score aggregation or top-$k$ selection~\citep{li2024snapkvllmknowslooking}.
+
+\subsection{Inference Procedure}
+
+Hybrid KV is applied uniformly during prefill and decoding. During prefill, the
+model computes keys and values for the prompt and compresses each layer after
+its attention block. During decoding, each newly generated token appends one KV
+entry to the compressed cache of every layer; the same layer-specific retention
+rule is then applied again. Thus each layer cache is bounded by $B_l$ throughout
+generation. Dense decoding, StreamingLLM, SnapKV, PyramidKV, and Hybrid KV are
+implemented inside the same custom Pythia-compatible forward path, which avoids
+comparing different external model wrappers.
+
+\subsection{Cache Budget}
+
+The dense cache stores $LT$ positions for a sequence of length $T$. Hybrid KV
+stores at most
+\begin{equation}
+  \sum_{l=0}^{L-1} B_l
+  = L\left(S + \frac{W_{\max}+W_{\min}}{2}\right)
+\end{equation}
+positions because the window schedule is linear. The approximate retained-cache
+ratio relative to dense decoding is therefore
+\begin{equation}
+  \frac{S + (W_{\max}+W_{\min})/2}{T}.
+\end{equation}
+This bound is deterministic and independent of attention scores, making the
+runtime behavior easier to interpret in a small-scale CPU implementation.
+
+\input{tables/method_comparison}

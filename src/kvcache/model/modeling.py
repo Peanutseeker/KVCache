@@ -9,10 +9,10 @@ import torch.nn.functional as F
 from safetensors.torch import load_file
 from torch import nn
 
-from .cache import CachePolicy
+from .cache import CachePolicy, HeadAdaptiveKVCachePolicy
 from .config import PythiaConfig
 
-PastKeyValue = tuple[torch.Tensor, torch.Tensor]
+PastKeyValue = tuple[torch.Tensor, ...]
 
 
 @dataclass
@@ -107,6 +107,7 @@ class PythiaAttention(nn.Module):
         batch_size, query_length, _ = hidden_states.shape
         has_layer_past = layer_past is not None
         past_len = layer_past[0].shape[-2] if has_layer_past else 0
+        past_valid_mask = layer_past[2] if has_layer_past and len(layer_past) > 2 else None
 
         qkv = self.query_key_value(hidden_states)
         qkv = qkv.view(batch_size, query_length, self.num_attention_heads, 3 * self.head_size)
@@ -135,14 +136,44 @@ class PythiaAttention(nn.Module):
         if has_layer_past:
             key = torch.cat((layer_past[0], key), dim=-2)
             value = torch.cat((layer_past[1], value), dim=-2)
-        attn_output, attn_weights = self._attn(query, key, value, attention_mask, past_len)
+        valid_mask = None
+        if past_valid_mask is not None:
+            current_mask = torch.ones(
+                batch_size,
+                self.num_attention_heads,
+                query_length,
+                dtype=torch.bool,
+                device=hidden_states.device,
+            )
+            valid_mask = torch.cat((past_valid_mask, current_mask), dim=-1)
+
+        if (
+            isinstance(cache_policy, HeadAdaptiveKVCachePolicy)
+            and query_length == 1
+            and has_layer_past
+        ):
+            attn_output, attn_weights = self._grouped_head_adaptive_attn(
+                query,
+                key,
+                value,
+                cache_policy,
+            )
+        else:
+            attn_output, attn_weights = self._attn(
+                query,
+                key,
+                value,
+                attention_mask,
+                past_len,
+                valid_mask=valid_mask,
+            )
         attn_output = self._merge_heads(attn_output)
         attn_output = self.dense(attn_output)
         present = None
         if use_cache:
             present = (key, value)
             if cache_policy is not None:
-                present = cache_policy.compress(layer_idx, key, value, attn_weights)
+                present = cache_policy.compress(layer_idx, key, value, attn_weights, valid_mask)
         return attn_output, present
 
     def _attn(
@@ -152,6 +183,7 @@ class PythiaAttention(nn.Module):
         value: torch.Tensor,
         attention_mask: Optional[torch.Tensor],
         past_len: int,
+        valid_mask: Optional[torch.Tensor] = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         batch_size, num_heads, query_length, head_size = query.shape
         key_length = key.shape[-2]
@@ -190,10 +222,43 @@ class PythiaAttention(nn.Module):
                 attention_mask = (1.0 - attention_mask[:, None, None, :].to(attn_scores.dtype)) * mask_value
             attn_scores = attn_scores + attention_mask
 
+        if valid_mask is not None:
+            attn_scores = torch.where(
+                valid_mask[:, :, None, :],
+                attn_scores,
+                mask_value,
+            )
+
         attn_weights = F.softmax(attn_scores, dim=-1)
         attn_weights = attn_weights.to(value.dtype)
         attn_weights = self.attention_dropout(attn_weights)
         return torch.matmul(attn_weights, value), attn_weights
+
+    def _grouped_head_adaptive_attn(
+        self,
+        query: torch.Tensor,
+        key: torch.Tensor,
+        value: torch.Tensor,
+        cache_policy: HeadAdaptiveKVCachePolicy,
+    ) -> tuple[torch.Tensor, None]:
+        outputs = torch.empty_like(query)
+        seq_len = key.size(-2)
+        for start, end, group_type, _budget in cache_policy.groups():
+            if start >= end:
+                continue
+            indices = cache_policy.indices_for_group(group_type, seq_len, key.device)
+            group_query = query[:, start:end, :, :]
+            group_key = key[:, start:end, :, :].index_select(-2, indices)
+            group_value = value[:, start:end, :, :].index_select(-2, indices)
+            group_output, _ = self._attn(
+                group_query,
+                group_key,
+                group_value,
+                attention_mask=None,
+                past_len=group_key.size(-2) - group_query.size(-2),
+            )
+            outputs[:, start:end, :, :] = group_output
+        return outputs, None
 
     def _merge_heads(self, tensor: torch.Tensor) -> torch.Tensor:
         tensor = tensor.permute(0, 2, 1, 3).contiguous()

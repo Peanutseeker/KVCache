@@ -1,0 +1,8 @@
+\section{Conclusion}
+
+Hybrid KV Cache provides a simple and reproducible cache compression baseline
+for course-scale language model inference experiments. It combines sink-token
+preservation with a layer-wise recent-window schedule, requiring no learned
+parameters or attention-score top-$k$ selection. In our evaluation, this makes
+Hybrid KV a practical trade-off between implementation complexity, long-context
+quality, and decoding speed.

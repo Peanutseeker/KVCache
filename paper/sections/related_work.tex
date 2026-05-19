@@ -1,0 +1,20 @@
+\section{Related Work}
+
+\paragraph{KV cache compression.}
+Autoregressive transformers~\citep{vaswani2023attentionneed} rely on KV caches
+to avoid recomputing previous keys and values, and system-level work such as
+PagedAttention identifies KV cache management as a key serving
+bottleneck~\citep{kwon2023efficientmemorymanagementlarge}. Existing compression
+methods differ in how they decide which tokens to retain. StreamingLLM keeps
+attention-sink tokens and a recent window~\citep{xiao2024efficientstreaminglanguagemodels}.
+Importance-based methods such as H$_2$O, Scissorhands, and SnapKV retain tokens
+using attention statistics or persistence assumptions~\citep{zhang2023h2oheavyhitteroracleefficient,
+liu2023scissorhandsexploitingpersistenceimportance,li2024snapkvllmknowslooking}.
+
+\paragraph{Layer-adaptive cache budgets.}
+PyramidKV observes that different transformer layers can use different cache
+budgets and proposes a pyramidal allocation across depth~\citep{cai2025pyramidkvdynamickvcache}.
+Our Hybrid KV policy combines this layer-wise budget idea with the
+sink-plus-recent layout from StreamingLLM. Unlike attention-score selection
+methods, it uses a deterministic retention rule, so its measured speed reflects
+cache slicing and shorter attention rather than extra top-$k$ selection.

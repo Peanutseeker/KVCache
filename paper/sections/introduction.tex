@@ -1,0 +1,25 @@
+\section{Introduction}
+
+Decoder-only language models generate text one token at a time. To avoid
+recomputing the full prefix at every step, inference systems cache the keys and
+values produced by each transformer layer. This KV cache is essential for fast
+decoding, but its memory footprint and attention cost grow with sequence length.
+
+Recent KV cache compression methods address this issue from different angles.
+StreamingLLM keeps a small set of attention-sink tokens and a recent window;
+SnapKV selects tokens using attention statistics; PyramidKV assigns different
+budgets to different layers. These methods show that dense retention is not
+always necessary, but they also introduce a quality--speed trade-off that must be
+measured under a consistent implementation.
+
+In this project, we study this trade-off in a controlled implementation. Instead
+of patching HuggingFace attention modules, we implement a compact
+Pythia-compatible decoder and evaluate dense decoding, StreamingLLM, SnapKV,
+PyramidKV, and our Hybrid KV policy under the same forward path. Hybrid KV keeps
+the attention-sink tokens used by StreamingLLM, but assigns a layer-wise recent
+window inspired by PyramidKV. Unlike score-based methods, it does not perform
+attention-score aggregation or top-$k$ token selection.
+
+Overall, we contribute a unified Pythia-style inference framework, a
+deterministic sink-plus-window policy with a layer-wise budget schedule, and a
+controlled evaluation of quality and decoding speed on WikiText-2 and PG19.

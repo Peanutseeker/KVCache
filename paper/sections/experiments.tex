@@ -1,0 +1,19 @@
+\section{Experiments}
+
+\paragraph{Setup.}
+We evaluate a custom Pythia-70M-compatible decoder on WikiText-2 and PG19.
+Perplexity is measured with chunked autoregressive evaluation. Speed is measured
+on PG19 using a 1024-token prompt and 128 generated tokens, reporting median
+time-to-first-token (TTFT), time-per-output-token (TPOT), and throughput over
+multiple runs after warmup. All methods use the same checkpoint, tokenizer,
+datasets, prompt construction, and custom forward path.
+
+\input{tables/main_results}
+
+\paragraph{Discussion.}
+Hybrid KV improves throughput over dense decoding while keeping PG19 perplexity
+close to the dense baseline in this setup. WikiText-2 shows a larger perplexity
+increase, so we report both datasets rather than claiming uniform quality
+preservation. SnapKV and PyramidKV are slower in our CPU implementation, which
+is consistent with their additional attention-score aggregation and top-$k$
+selection work.

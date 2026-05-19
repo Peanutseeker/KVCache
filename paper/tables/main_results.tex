@@ -1,0 +1,17 @@
+\begin{table}[t]
+  \centering
+  \caption{Main results on the custom Pythia-70M-compatible decoder. Speed is
+  measured on PG19 with 1024 prompt tokens and 128 generated tokens.}
+  \label{tab:main-results}
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Method & WikiText-2 PPL & PG19 PPL & TTFT (ms) & TPOT (ms) & Tok/s \\
+    \midrule
+    Dense & 32.3264 & 29.7744 & 103.8 & 2.953 & 267.3 \\
+    StreamingLLM & 57.7056 & 30.1347 & 104.2 & 2.676 & 286.6 \\
+    SnapKV & 53.6232 & 30.7450 & 105.4 & 3.198 & 250.1 \\
+    PyramidKV & 52.0047 & 30.5452 & 110.8 & 3.212 & 247.0 \\
+    Hybrid KV & 58.1261 & 30.1944 & 104.0 & 2.718 & 284.1 \\
+    \bottomrule
+  \end{tabular}
+\end{table}

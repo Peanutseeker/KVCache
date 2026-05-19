@@ -1,0 +1,10 @@
+\begin{abstract}
+Autoregressive language model inference is often bottlenecked by the growing
+key-value (KV) cache used during decoding. This project studies several KV
+cache compression strategies on a custom Pythia-style decoder implementation,
+including dense caching, StreamingLLM, SnapKV, PyramidKV, and a proposed hybrid
+policy. The hybrid policy combines attention sink preservation with a
+layer-adaptive recent-token window. Experiments on WikiText-2 and PG19 show
+that the hybrid policy keeps long-context perplexity close to dense decoding
+while improving decoding throughput in our CPU evaluation setting.
+\end{abstract}

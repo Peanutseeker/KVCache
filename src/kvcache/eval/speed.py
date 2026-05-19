@@ -8,6 +8,7 @@ TTFT/TPOT 往往和 dense baseline 几乎一样。
 
 import time
 from dataclasses import dataclass
+from statistics import mean, median, pstdev
 from typing import Optional
 
 import torch
@@ -24,6 +25,13 @@ class SpeedResult:
     prompt_tokens: int
     generated_tokens: int
     total_time_s: float
+    ttft_ms_mean: float
+    ttft_ms_std: float
+    tpot_ms_mean: float
+    tpot_ms_std: float
+    throughput_tps_mean: float
+    throughput_tps_std: float
+    run_details: list[dict[str, float]]
 
 
 @torch.no_grad()
@@ -73,25 +81,19 @@ def benchmark_speed(
         )
     _sync()
 
-    # TTFT: 只生成 1 个 token
-    ttft_times = []
+    details = []
     for _ in range(num_runs):
         _sync()
         t0 = time.perf_counter()
-        model.generate(
+        ttft_out = model.generate(
             **inputs,
             max_new_tokens=1,
             do_sample=False,
             use_cache=True,
         )
         _sync()
-        ttft_times.append((time.perf_counter() - t0) * 1000)
-    ttft_ms = sum(ttft_times) / len(ttft_times)
+        ttft_ms = (time.perf_counter() - t0) * 1000
 
-    # 完整生成：计算 TPOT 和 Throughput
-    total_times = []
-    out = None
-    for _ in range(num_runs):
         _sync()
         t0 = time.perf_counter()
         out = model.generate(
@@ -101,21 +103,51 @@ def benchmark_speed(
             use_cache=True,
         )
         _sync()
-        total_times.append(time.perf_counter() - t0)
+        total_time_s = time.perf_counter() - t0
 
-    avg_total = sum(total_times) / len(total_times)
-    generated_tokens = out.shape[1] - prompt_len
-    tpot_ms = (avg_total * 1000 - ttft_ms) / max(generated_tokens - 1, 1)
-    throughput = generated_tokens / avg_total
+        generated_tokens = out.shape[1] - prompt_len
+        tpot_ms = (total_time_s * 1000 - ttft_ms) / max(generated_tokens - 1, 1)
+        throughput = generated_tokens / total_time_s
+        details.append(
+            {
+                "ttft_ms": ttft_ms,
+                "tpot_ms": tpot_ms,
+                "throughput_tps": throughput,
+                "total_time_s": total_time_s,
+                "generated_tokens": float(generated_tokens),
+                "ttft_generated_tokens": float(ttft_out.shape[1] - prompt_len),
+            }
+        )
+
+    ttft_values = [item["ttft_ms"] for item in details]
+    tpot_values = [item["tpot_ms"] for item in details]
+    throughput_values = [item["throughput_tps"] for item in details]
+    total_values = [item["total_time_s"] for item in details]
+    generated_tokens = int(details[0]["generated_tokens"])
 
     return SpeedResult(
-        ttft_ms=round(ttft_ms, 3),
-        tpot_ms=round(tpot_ms, 3),
-        throughput_tps=round(throughput, 3),
-        total_tokens=out.shape[1],
+        ttft_ms=round(median(ttft_values), 3),
+        tpot_ms=round(median(tpot_values), 3),
+        throughput_tps=round(median(throughput_values), 3),
+        total_tokens=prompt_len + generated_tokens,
         prompt_tokens=prompt_len,
         generated_tokens=generated_tokens,
-        total_time_s=round(avg_total, 4),
+        total_time_s=round(median(total_values), 4),
+        ttft_ms_mean=round(mean(ttft_values), 3),
+        ttft_ms_std=round(pstdev(ttft_values), 3),
+        tpot_ms_mean=round(mean(tpot_values), 3),
+        tpot_ms_std=round(pstdev(tpot_values), 3),
+        throughput_tps_mean=round(mean(throughput_values), 3),
+        throughput_tps_std=round(pstdev(throughput_values), 3),
+        run_details=[
+            {
+                "ttft_ms": round(item["ttft_ms"], 3),
+                "tpot_ms": round(item["tpot_ms"], 3),
+                "throughput_tps": round(item["throughput_tps"], 3),
+                "total_time_s": round(item["total_time_s"], 4),
+            }
+            for item in details
+        ],
     )
 
 
